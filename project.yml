@@ -1,0 +1,110 @@
+# The Xcode project is generated from this file: `xcodegen generate`.
+# The .xcodeproj, the Info.plist files and the entitlements files are not kept in git.
+name: MirzaKeyboard
+options:
+  bundleIdPrefix: app.getmirza
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  developmentLanguage: fa
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    # The owner's Apple team goes here (or in Xcode) before a build for a real phone.
+    DEVELOPMENT_TEAM: ""
+packages:
+  MirzaCore:
+    path: MirzaCore
+targets:
+  MirzaKeyboard:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared
+    dependencies:
+      - package: MirzaCore
+      - target: MirzaKeyboardExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getmirza.keyboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: میرزا
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        ITSAppUsesNonExemptEncryption: false
+        NSMicrophoneUsageDescription: میرزا صدای شما را می‌شنود تا آن را به متن تبدیل کند.
+        # The app keeps listening behind another app while a dictation session is on.
+        UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: app.getmirza.keyboard
+            CFBundleURLSchemes: [app.getmirza.keyboard, mirzakeyboard]
+        KeychainAccessGroup: $(AppIdentifierPrefix)app.getmirza.keyboard.shared
+    entitlements:
+      path: App/MirzaKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.getmirza.keyboard]
+        keychain-access-groups: [$(AppIdentifierPrefix)app.getmirza.keyboard.shared]
+  MirzaKeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Keyboard
+        excludes: ["Info.plist", "*.entitlements"]
+      - path: Shared
+    dependencies:
+      - package: MirzaCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getmirza.keyboard.extension
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: میرزا
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: true
+            PrimaryLanguage: fa
+            # Full access: the keyboard reads and writes the folder it shares with the app.
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/MirzaKeyboardExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.getmirza.keyboard]
+        keychain-access-groups: [$(AppIdentifierPrefix)app.getmirza.keyboard.shared]
+  MirzaKeyboardTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: MirzaKeyboard
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.getmirza.keyboard.tests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  MirzaKeyboard:
+    build:
+      targets:
+        MirzaKeyboard: all
+        MirzaKeyboardTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [MirzaKeyboardTests]
