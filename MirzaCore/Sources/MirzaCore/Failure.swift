@@ -8,7 +8,7 @@ import FoundationNetworking
 /// The sentences say what happened and what to do: never a number, never the server's
 /// English. They are the sentences of the Android keyboard and the desktop app, except
 /// where they would send the user to buy something (see `noCredit`).
-public enum Failure: String, Equatable, Sendable, CaseIterable {
+public enum Failure: String, Error, Equatable, Sendable, CaseIterable {
     /// The sign-in is gone or refused: the user must sign in again.
     case signedOut = "signed_out"
     /// `insufficient_quota`: no coins or credit left.

@@ -35,6 +35,8 @@ public struct SessionTiming: Equatable, Sendable {
     public var finishGrace: TimeInterval = 1.5
     /// After a failed send, how long to look for the server's reason (an error message or a close code).
     public var causeWait: TimeInterval = 0.5
+    /// The pause before a new link is opened after a break.
+    public var reconnectDelay: TimeInterval = 0.5
 
     public init() {}
 }
@@ -83,6 +85,16 @@ public struct SessionOutcome: Equatable, Sendable {
     public var taskUid: String?
     /// Technical detail of a failure, for the log.
     public var detail: String?
+
+    public init(text: String, end: SessionEnd, audioBytes: Int, opened: Bool, billing: String? = nil, taskUid: String? = nil, detail: String? = nil) {
+        self.text = text
+        self.end = end
+        self.audioBytes = audioBytes
+        self.opened = opened
+        self.billing = billing
+        self.taskUid = taskUid
+        self.detail = detail
+    }
 
     public var failure: Failure? {
         if case .failed(let failure) = end { return failure }

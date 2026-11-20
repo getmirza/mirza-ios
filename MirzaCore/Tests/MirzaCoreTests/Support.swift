@@ -20,6 +20,7 @@ final class MockURLProtocol: URLProtocol {
         let method: String
         let headers: [String: String]
         let body: String
+        let bodyBytes: Int
 
         /// The fields of a form body.
         var form: [String: String] {
@@ -41,10 +42,13 @@ final class MockURLProtocol: URLProtocol {
     private static let lock = NSLock()
     private static var answers: [Answer] = []
     private static var requests: [Asked] = []
+    /// The answer to every request after the listed ones (a task that never finishes).
+    private static var everAfter: Answer?
 
-    static func reset(_ answers: [Answer]) {
+    static func reset(_ answers: [Answer], everAfter: Answer? = nil) {
         lock.lock()
         self.answers = answers
+        self.everAfter = everAfter
         requests = []
         lock.unlock()
     }
@@ -55,8 +59,8 @@ final class MockURLProtocol: URLProtocol {
         return requests
     }
 
-    static func http(_ answers: [Answer]) -> URLSessionHTTP {
-        reset(answers)
+    static func http(_ answers: [Answer], everAfter: Answer? = nil) -> URLSessionHTTP {
+        reset(answers, everAfter: everAfter)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockURLProtocol.self]
         return URLSessionHTTP(session: URLSession(configuration: configuration))
@@ -66,9 +70,9 @@ final class MockURLProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
-    private static func bodyText(_ request: URLRequest) -> String {
-        if let body = request.httpBody { return String(decoding: body, as: UTF8.self) }
-        guard let stream = request.httpBodyStream else { return "" }
+    private static func body(_ request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
         stream.open()
         defer { stream.close() }
         var data = Data()
@@ -78,19 +82,21 @@ final class MockURLProtocol: URLProtocol {
             if read <= 0 { break }
             data.append(buffer, count: read)
         }
-        return String(decoding: data, as: UTF8.self)
+        return data
     }
 
     override func startLoading() {
+        let body = MockURLProtocol.body(request)
         let asked = Asked(
             url: request.url?.absoluteString ?? "",
             method: request.httpMethod ?? "GET",
             headers: request.allHTTPHeaderFields ?? [:],
-            body: MockURLProtocol.bodyText(request)
+            body: String(decoding: body, as: UTF8.self),
+            bodyBytes: body.count
         )
         MockURLProtocol.lock.lock()
         MockURLProtocol.requests.append(asked)
-        let answer = MockURLProtocol.answers.isEmpty ? nil : MockURLProtocol.answers.removeFirst()
+        let answer = MockURLProtocol.answers.isEmpty ? MockURLProtocol.everAfter : MockURLProtocol.answers.removeFirst()
         MockURLProtocol.lock.unlock()
 
         switch answer {
@@ -241,6 +247,7 @@ final class FakeSocket: LiveSocket, @unchecked Sendable {
 final class Events: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [SessionEvent] = []
+    private var dictationItems: [DictationEvent] = []
 
     func add(_ event: SessionEvent) {
         lock.lock()
@@ -248,9 +255,56 @@ final class Events: @unchecked Sendable {
         lock.unlock()
     }
 
+    func add(_ event: DictationEvent) {
+        lock.lock()
+        dictationItems.append(event)
+        if case .session(let event) = event { items.append(event) }
+        lock.unlock()
+    }
+
     var all: [SessionEvent] {
         lock.lock()
         defer { lock.unlock() }
         return items
+    }
+
+    /// The events that are not the link's own: reconnects and the one-file send.
+    var recovery: [DictationEvent] {
+        lock.lock()
+        defer { lock.unlock() }
+        return dictationItems.filter {
+            if case .session = $0 { return false }
+            return true
+        }
+    }
+}
+
+/// Hands out the sockets of a dictation in order; when they run out, a socket that cannot open.
+final class Sockets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [FakeSocket]
+    private(set) var made = 0
+
+    init(_ sockets: [FakeSocket]) {
+        waiting = sockets
+    }
+
+    static func offline() -> FakeSocket {
+        let socket = FakeSocket()
+        socket.openError = .transport(.noInternet, detail: "url error -1009")
+        return socket
+    }
+
+    func next() -> Result<LiveSocket, Failure> {
+        lock.lock()
+        defer { lock.unlock() }
+        made += 1
+        return .success(waiting.isEmpty ? Sockets.offline() : waiting.removeFirst())
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return made
     }
 }

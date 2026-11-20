@@ -49,7 +49,7 @@ final class SessionControllerTests: XCTestCase {
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async {
-        for _ in 0..<400 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<1000 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), what)
     }
 
@@ -186,6 +186,30 @@ final class SessionControllerTests: XCTestCase {
         XCTAssertEqual(store.readState().result?.id, "d-2")
     }
 
+    func testWithNoLinkTheRecordingIsSentAsOneFileAndInserted() async {
+        defaults.set("off", forKey: AppSettings.cleanupKey)
+        server.offline = true
+        let controller = controller()
+        _ = await controller.start()
+        keyboardSends(.start, id: "d-1", to: controller)
+        // Four links fail; the recording goes on and the keyboard is told.
+        await wait("recording without a link") { self.store.readState().notice != nil }
+        XCTAssertEqual(store.readState().notice?.text, "ارتباط قطع شد؛ ضبط ادامه دارد.")
+        XCTAssertEqual(store.readState().phase, .recording)
+        XCTAssertEqual(server.tokens.count, 4)
+        microphone.onAudio?(Data(count: 32000))
+        keyboardSends(.stop, id: "d-1", to: controller)
+        await wait("finished") { controller.phase == .idle }
+
+        XCTAssertEqual(store.readState().result?.text, "متن از فایل")
+        XCTAssertEqual(texts, ["متن از فایل"])
+        XCTAssertEqual(server.uploads, [32000 + 44])
+        XCTAssertEqual(server.transcribes.count, 1)
+        XCTAssertEqual((server.transcribes[0]["meta_data"] as? [String: Any])?["attempt_id"] as? String, "d-1")
+        XCTAssertEqual((server.transcribes[0]["meta_data"] as? [String: Any])?["source"] as? String, "ios")
+        XCTAssertEqual(server.transcribes[0]["audio_duration_seconds"] as? Double, 1)
+    }
+
     func testAnOldOrRepeatedCommandIsNotObeyed() async {
         let controller = controller()
         _ = await controller.start()
@@ -234,7 +258,10 @@ final class FakeMicrophone: Microphone {
 /// The Mirza service as the app sees it: the live socket and the cleanup request.
 final class FakeServer: HTTPClient, @unchecked Sendable {
     private let lock = NSLock()
-    private var record = (tokens: [String](), texts: [String](), audio: 0, cleanups: [[String: Any]]())
+    private var record = (tokens: [String](), texts: [String](), audio: 0, cleanups: [[String: Any]](), uploads: [Int](), transcribes: [[String: Any]]())
+
+    /// No live link can be opened; the plain requests still work.
+    var offline = false
 
     /// Sent as soon as the config arrives.
     var billing: String?
@@ -246,6 +273,9 @@ final class FakeServer: HTTPClient, @unchecked Sendable {
     var sentTexts: [String] { locked { record.texts } }
     var audioBytes: Int { locked { record.audio } }
     var cleanups: [[String: Any]] { locked { record.cleanups } }
+    /// The sizes of the WAV files uploaded.
+    var uploads: [Int] { locked { record.uploads } }
+    var transcribes: [[String: Any]] { locked { record.transcribes } }
 
     private func locked<T>(_ work: () -> T) -> T {
         lock.lock()
@@ -259,7 +289,24 @@ final class FakeServer: HTTPClient, @unchecked Sendable {
     }
 
     func send(_ request: URLRequest) async throws -> HTTPResponse {
-        let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any] ?? [:]
+        let path = request.url?.path ?? ""
+        let sent = request.httpBody ?? Data()
+        let body = (try? JSONSerialization.jsonObject(with: sent)) as? [String: Any] ?? [:]
+        func answer(_ json: String) -> HTTPResponse { HTTPResponse(status: 200, body: Data(json.utf8)) }
+        if path.hasSuffix("/f/upload") {
+            // The file is between the part's blank line and the closing boundary.
+            let start = sent.range(of: Data("\r\n\r\n".utf8))?.upperBound ?? sent.startIndex
+            let end = sent.range(of: Data("\r\n--".utf8), options: .backwards)?.lowerBound ?? sent.endIndex
+            locked { record.uploads.append(end - start) }
+            return answer(#"{"uid":"m-1"}"#)
+        }
+        if path.hasSuffix("/transcribes") {
+            locked { record.transcribes.append(body) }
+            return answer(#"{"uid":"t-1"}"#)
+        }
+        if path.hasSuffix("/transcribes/t-1") {
+            return answer(#"{"task_status":"completed","result":"متن از فایل"}"#)
+        }
         locked { record.cleanups.append(body) }
         return HTTPResponse(status: cleanupStatus, body: Data(#"{"text":"سلام، دنیا.","uid":"p-1"}"#.utf8))
     }
@@ -289,7 +336,9 @@ final class FakeServer: HTTPClient, @unchecked Sendable {
             }
         }
 
-        func open() async throws {}
+        func open() async throws {
+            if server.offline { throw SocketError.transport(.noInternet, detail: "offline") }
+        }
 
         func send(text: String) async throws {
             server.locked { server.record.texts.append(text) }

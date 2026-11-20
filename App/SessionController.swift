@@ -205,30 +205,28 @@ final class SessionController: ObservableObject {
 
     private func run(id: String, audio: AsyncStream<Data>) async {
         let settings = dependencies.settings()
-        var notice: String?
+        let accessToken = dependencies.accessToken
+        let makeSocket = dependencies.makeSocket
+        let api = dependencies.api
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
-        let token: String
-        switch await dependencies.accessToken() {
-        case .success(let value):
-            token = value
-        case .failure(let error):
-            EventLog.event("dictation_end", "id=\(id) end=failed opened=false failure=\(error.failure.code)")
-            finish(id: id, text: "", notice: error.failure.dictationMessage)
-            return
-        }
-        guard let url = URL(string: LiveProtocol.realtimeURL(apiBase: MirzaConfig.apiBase)) else {
-            finish(id: id, text: "", notice: Failure.unknown.dictationMessage)
-            return
-        }
-
-        let (events, eventFeed) = AsyncStream<SessionEvent>.makeStream()
+        let (events, eventFeed) = AsyncStream<DictationEvent>.makeStream()
         let showing = Task { [weak self] in
-            for await event in events { self?.show(event) }
+            for await event in events { self?.show(event, id: id) }
         }
-        let outcome = await DictationSession.run(
-            socket: dependencies.makeSocket(url, token),
+        // The live link, new links when it breaks, and the recording as one file when no
+        // link holds (see `Dictation` in MirzaCore).
+        let outcome = await Dictation.run(
+            makeSocket: {
+                guard let url = URL(string: LiveProtocol.realtimeURL(apiBase: MirzaConfig.apiBase)) else { return .failure(.unknown) }
+                switch await accessToken() {
+                case .success(let token): return .success(makeSocket(url, token))
+                case .failure(let error): return .failure(error.failure)
+                }
+            },
             configJSON: LiveProtocol.configJSON(languageHints: settings.languages.hints, attemptId: id),
             audio: audio,
+            wholeAudio: { pcm in try await api.transcribeWholeAudio(pcm: pcm, attemptId: id, appVersion: appVersion) },
             onEvent: { eventFeed.yield($0) }
         )
         eventFeed.finish()
@@ -236,18 +234,13 @@ final class SessionController: ObservableObject {
         router.end()
         EventLog.event("dictation_end", "id=\(id) \(outcome.logLine)")
 
-        var text = PersianText.cleanTranscript(outcome.text)
-        if let failure = outcome.failure {
-            // What was recognised is still inserted; the reason is said when there is no
-            // text, or when the user has to do something about the account.
-            if text.isEmpty || failure.needsUserAction { notice = failure.dictationMessage }
-        } else if text.isEmpty {
-            notice = Failure.noSpeech.dictationMessage
-        } else if settings.cleanup != .off {
+        var text = outcome.text
+        var notice = outcome.notice
+        if outcome.mayCleanUp, settings.cleanup != .off {
             setPhase(.cleaning)
             do {
                 let cleaned = PersianText.cleanTranscript(
-                    try await dependencies.api.cleanup(text: text, mode: settings.cleanup, transcribeTaskUid: outcome.taskUid)
+                    try await api.cleanup(text: text, mode: settings.cleanup, transcribeTaskUid: outcome.taskUid)
                 )
                 if !cleaned.isEmpty { text = cleaned }
                 EventLog.event("cleanup_end", "id=\(id) ok=true mode=\(settings.cleanup.rawValue)")
@@ -261,16 +254,26 @@ final class SessionController: ObservableObject {
         finish(id: id, text: text, notice: notice)
     }
 
-    private func show(_ event: SessionEvent) {
+    private func show(_ event: DictationEvent, id: String) {
         switch event {
-        case .opened:
+        case .session(.opened):
             if phase == .connecting { setPhase(.recording) }
-        case .live(let text):
+        case .session(.live(let text)):
             state.live = text
             publish()
-        case .billing(let billing):
+        case .session(.billing(let billing)):
             if let text = PaidFrom.notice(billing, lastPaidFrom: paidFrom.last) { say(text) }
             paidFrom.seen(billing)
+        case .reconnecting(let attempt):
+            EventLog.event("dictation_reconnect", "id=\(id) attempt=\(attempt)")
+        case .recordingWithoutLink:
+            EventLog.event("dictation_without_link", "id=\(id)")
+            if phase == .connecting { setPhase(.recording) }
+            say("ارتباط قطع شد؛ ضبط ادامه دارد.")
+        case .sendingWholeAudio:
+            EventLog.event("dictation_whole_audio", "id=\(id)")
+            state.live = "در حال ارسال صدا…"
+            publish()
         }
     }
 

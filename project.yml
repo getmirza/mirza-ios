@@ -25,7 +25,8 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Info.plist", "*.entitlements"]
+        # AppIcon.svg is the source of the icon (from the Android keyboard app's icon), not a resource.
+        excludes: ["Info.plist", "*.entitlements", "AppIcon.svg"]
       - path: Shared
     dependencies:
       - package: MirzaCore
@@ -33,7 +34,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.getmirza.keyboard
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: App/Info.plist
       properties:

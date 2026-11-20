@@ -81,6 +81,14 @@ the project, builds the app and the keyboard for the simulator and runs the app 
   `{"type":"end"}`, `partial` / `final` / `finished` / `session` / `error`, close codes
   4401 / 4402 / 4403, `insufficient_quota`, `subscription_exhausted`, `session_over`.
   Text recognised before a failure is still inserted.
+- Recovery of a broken live link, as on Android: up to 3 new links while the user speaks
+  (each new link gets the whole recording again, under the same `attempt_id`, so the
+  dictation is charged once). If no link holds, the recording goes on and is sent as one
+  WAV file when the user stops (upload to the media service, `POST /transcribes`, poll
+  every 1.5 s for up to 180 s). The same one-file send is used when the link breaks
+  after the user stopped, or the server never says it is finished. If that fails too,
+  the words already recognised are inserted and the user is told the end may be missing.
+  The recording is kept in memory only, at most 10 minutes.
 - Where a dictation is paid from (`session` message), with the Android texts.
 - Hours left of the subscription (`GET /dictation/subscription`). **No buying in the
   app**, and no sentence sends the user to buy elsewhere (App Store rules).
@@ -95,9 +103,9 @@ the project, builds the app and the keyboard for the simulator and runs the app 
 
 ## What was verified
 
-- `MirzaCore`: 84 unit tests, on Linux (Swift 6.0) and on macOS in CI.
+- `MirzaCore`: 99 unit tests, on Linux (Swift 6.0) and on macOS in CI.
 - The app, the keyboard extension and the app tests compile for the iOS Simulator
-  (Xcode 26, iPhone 17 simulator) and the 21 app tests pass in CI. The app tests run
+  (Xcode 26, iPhone 17 simulator) and the 22 app tests pass in CI. The app tests run
   the app's side of a dictation with a fake microphone, a fake socket and a fake
   server; they do not run the keyboard, the real microphone or the real server.
 
@@ -125,8 +133,8 @@ Nothing below has run on a device. Each is a real risk until tested on an iPhone
 
 - Online only. No offline model yet (the plan's next iOS step), so `PersianItn` is
   ported and tested but not used.
-- No retry of a broken connection and no "send the whole recording" fallback, which
-  the Android keyboard has. A cut dictation keeps the words recognised so far.
+- A recording that could not become text is not kept for a later try (the Android
+  keyboard keeps it on the phone and tries again later).
 - The keyboard is basic: no long-press variants, no auto-capitalisation, no word
   suggestions, no key sounds, no iPad layout, portrait only. `ء ئ أ ؤ` are on the
   symbols page.
@@ -148,7 +156,8 @@ Nothing below has run on a device. Each is a real risk until tested on an iPhone
    - Keychain Sharing for both (group `app.getmirza.keyboard.shared`).
 3. Put the team id in `project.yml` (`DEVELOPMENT_TEAM`), run `xcodegen generate`,
    and let Xcode manage signing.
-4. Add an app icon (none yet) and App Store texts and screenshots.
+4. Add App Store texts and screenshots. (The app icon is the Android keyboard app's
+   icon, `App/AppIcon.svg`.)
 5. Test on a real iPhone: the whole "Not verified" list above, first of all dictation
    in Notes through the keyboard (the plan's "done when" for I1).
 6. Upload to TestFlight (Xcode › Product › Archive), test with a few users, then send

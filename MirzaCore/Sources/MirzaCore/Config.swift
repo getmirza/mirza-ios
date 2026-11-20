@@ -3,6 +3,7 @@ import Foundation
 /// The addresses and names the app uses. One place, so the app and the keyboard agree.
 public enum MirzaConfig {
     public static let apiBase = "https://getmirza.ir/api/ai/v1"
+    public static let mediaBase = "https://getmirza.ir/api/media/v1"
     public static let ussoBase = "https://sso.getmirza.ir/api/sso/v1"
     /// This app's name at the sign-in server (the same as the Android keyboard app).
     public static let clientId = "mirza-keyboard"
