@@ -33,6 +33,7 @@ final class AppModel: ObservableObject {
             await Auth.validAccessToken(http: http, store: tokens)
         }
         session = SessionController(dependencies: .init(
+            microphone: AudioCapture(),
             store: SharedContainer.store,
             settings: { AppSettings() },
             accessToken: accessToken,

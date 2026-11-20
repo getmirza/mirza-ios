@@ -43,6 +43,7 @@ final class AudioRouter: @unchecked Sendable {
 @MainActor
 final class SessionController: ObservableObject {
     struct Dependencies {
+        var microphone: Microphone
         var store: SharedStore?
         var settings: () -> AppSettings
         var accessToken: @Sendable () async -> Result<String, TokenError>
@@ -63,7 +64,6 @@ final class SessionController: ObservableObject {
     @Published private(set) var message: String?
 
     private let dependencies: Dependencies
-    private let capture = AudioCapture()
     private let router = AudioRouter()
     private var state = SharedState()
     private var timer: Timer?
@@ -75,7 +75,7 @@ final class SessionController: ObservableObject {
 
     init(dependencies: Dependencies) {
         self.dependencies = dependencies
-        capture.onAudio = { [router] data in router.push(data) }
+        dependencies.microphone.onAudio = { [router] data in router.push(data) }
         // A session of an earlier run of the app is gone.
         publish()
     }
@@ -87,13 +87,13 @@ final class SessionController: ObservableObject {
     func start() async -> Bool {
         lastActivity = Date()
         if active { return true }
-        guard await AudioCapture.requestPermission() else {
+        guard await dependencies.microphone.requestPermission() else {
             message = "میرزا اجازهٔ میکروفون ندارد. در تنظیمات آیفون، میکروفون را برای میرزا روشن کنید."
             EventLog.event("session_refused", "reason=microphone_permission")
             return false
         }
         do {
-            try capture.start()
+            try dependencies.microphone.start()
         } catch {
             message = Failure.noMicrophone.whyFa
             EventLog.event("session_refused", "reason=microphone_start")
@@ -124,7 +124,7 @@ final class SessionController: ObservableObject {
         audioObservers = []
         // A running dictation ends with the words it has.
         endDictation()
-        capture.stop()
+        dependencies.microphone.stop()
         state.sessionActive = false
         publish()
         EventLog.event("session_end", "reason=\(reason)")
@@ -170,7 +170,9 @@ final class SessionController: ObservableObject {
 
     private func key(_ command: KeyboardCommand) -> String { "\(command.id)/\(command.action.rawValue)" }
 
-    private func readCommand() {
+    /// Obeys a new command of the keyboard. Called on the keyboard's signal, and on each
+    /// heartbeat in case a signal was missed.
+    func readCommand() {
         guard active, let command = dependencies.store?.readCommand(), key(command) != handledCommand else { return }
         handledCommand = key(command)
         guard command.isFresh(now: Date()) else { return }

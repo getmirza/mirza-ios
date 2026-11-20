@@ -42,7 +42,7 @@ The flow of a dictation:
 | `App/` | The SwiftUI app. |
 | `Keyboard/` | The keyboard extension (UIKit). |
 | `Shared/` | Code compiled into both: notifications, the shared folder, the key layout. |
-| `AppTests/` | App unit tests (key layout, settings, audio conversion, audio hand-off). |
+| `AppTests/` | App unit tests: the app's side of a dictation from the keyboard's command to the inserted text (fake microphone, socket and server), key layout, settings, audio conversion. |
 | `project.yml` | The XcodeGen project description. The `.xcodeproj`, the `Info.plist` files and the entitlements are generated from it and are not in git. |
 
 ## Run it
@@ -96,8 +96,10 @@ the project, builds the app and the keyboard for the simulator and runs the app 
 ## What was verified
 
 - `MirzaCore`: 84 unit tests, on Linux (Swift 6.0) and on macOS in CI.
-- The app, the keyboard extension and the app tests compile for the iOS Simulator and
-  the app tests pass in CI.
+- The app, the keyboard extension and the app tests compile for the iOS Simulator
+  (Xcode 26, iPhone 17 simulator) and the 21 app tests pass in CI. The app tests run
+  the app's side of a dictation with a fake microphone, a fake socket and a fake
+  server; they do not run the keyboard, the real microphone or the real server.
 
 ## Not verified (no iPhone, no Apple account yet)
 

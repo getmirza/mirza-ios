@@ -54,7 +54,7 @@ public final class URLSessionLiveSocket: NSObject, LiveSocket, URLSessionWebSock
         return .transport(Failure.from(urlErrorCode: code), detail: "url error \(code.rawValue)")
     }
 
-    public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
+    public func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol `protocol`: String?) {
         finishOpening(.success(()))
     }
 

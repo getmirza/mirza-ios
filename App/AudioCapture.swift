@@ -1,8 +1,18 @@
 import AVFoundation
 import MirzaCore
 
+/// The microphone as the dictation session uses it (replaced by a fake in the tests).
+protocol Microphone: AnyObject {
+    /// Called on the audio thread with each block of 16 kHz mono 16-bit audio.
+    var onAudio: ((Data) -> Void)? { get set }
+    /// Asks for the microphone if the user has not answered yet.
+    func requestPermission() async -> Bool
+    func start() throws
+    func stop()
+}
+
 /// The microphone, as 16 kHz mono 16-bit blocks (what the live socket takes).
-final class AudioCapture {
+final class AudioCapture: Microphone {
     enum CaptureError: Error {
         case noInput
     }
@@ -16,11 +26,9 @@ final class AudioCapture {
 
     private let engine = AVAudioEngine()
 
-    /// Called on the audio thread with each block.
     var onAudio: ((Data) -> Void)?
 
-    /// Asks for the microphone if the user has not answered yet.
-    static func requestPermission() async -> Bool {
+    func requestPermission() async -> Bool {
         await withCheckedContinuation { continuation in
             AVAudioSession.sharedInstance().requestRecordPermission { granted in
                 continuation.resume(returning: granted)
